@@ -13,77 +13,72 @@ export async function onRequest(context) {
     return context.next();
   }
 
-  // ⚠️ 在这里修改你的专属创建密码（默认 8888）
-  const MASTER_CREATE_PWD = '8888';
+  // 双管理员密码与默认名称配置
+  const ADMINS = {
+    '8888': '徐',
+    '6666': '大花'
+  };
+
+  function getAdminName(pwd) {
+    return Object.prototype.hasOwnProperty.call(ADMINS, pwd) ? ADMINS[pwd] : null;
+  }
 
   const route = url.pathname.replace('/api', '');
   const body = request.method === 'POST' ? await request.json() : {};
 
   try {
-    try {
-      await env.DB.prepare('ALTER TABLE parties ADD COLUMN admin_token TEXT').run();
-    } catch (e) {}
+    try { await env.DB.prepare('ALTER TABLE parties ADD COLUMN admin_token TEXT').run(); } catch (e) {}
+    try { await env.DB.prepare('ALTER TABLE parties ADD COLUMN creator_name TEXT').run(); } catch (e) {}
 
     if (route === '/verifyOwner') {
-      const pwd = body.password || '';
-      if (pwd !== MASTER_CREATE_PWD) {
-        return new Response(JSON.stringify({ ok: false, error: '密码错误，仅限网站管理员操作' }), { status: 403, headers: cors });
+      const adminName = getAdminName(body.password || '');
+      if (!adminName) {
+        return new Response(JSON.stringify({ ok: false, error: '密码错误，仅限管理员登录' }), { status: 403, headers: cors });
       }
-      return new Response(JSON.stringify({ ok: true }), { headers: cors });
+      return new Response(JSON.stringify({ ok: true, adminName }), { headers: cors });
     }
 
     if (route === '/createParty') {
-      const pwd = body.password || '';
-      if (pwd !== MASTER_CREATE_PWD) {
-        return new Response(JSON.stringify({ error: '创建密码错误，仅限管理员创建聚餐' }), { status: 403, headers: cors });
+      const adminName = getAdminName(body.password || '');
+      if (!adminName) {
+        return new Response(JSON.stringify({ error: '管理员密码错误，无权创建聚餐' }), { status: 403, headers: cors });
       }
       const id = crypto.randomUUID().slice(0, 8);
-      const token = body.admin_token || '';
-      await env.DB.prepare('INSERT INTO parties (id, title, event_date, admin_token) VALUES (?, ?, ?, ?)')
-        .bind(id, body.title, body.event_date, token).run();
+      const creator = (body.creator_name || '').trim() || adminName;
+      await env.DB.prepare('INSERT INTO parties (id, title, event_date, admin_token, creator_name) VALUES (?, ?, ?, ?, ?)')
+        .bind(id, body.title, body.event_date, 'shared_admin', creator).run();
       return new Response(JSON.stringify({ id }), { headers: cors });
     }
 
     if (route === '/myParties') {
-      const token = url.searchParams.get('token') || '';
-      const pwd = url.searchParams.get('pwd') || '';
-      if (pwd === MASTER_CREATE_PWD) {
-        const { results: allParties } = await env.DB.prepare('SELECT id, title, event_date FROM parties ORDER BY rowid DESC').all();
-        return new Response(JSON.stringify({ parties: allParties || [] }), { headers: cors });
+      const adminName = getAdminName(url.searchParams.get('pwd') || '');
+      if (!adminName) {
+        return new Response(JSON.stringify({ parties: [] }), { headers: cors });
       }
-      if (!token) return new Response(JSON.stringify({ parties: [] }), { headers: cors });
-      const { results: parties } = await env.DB.prepare('SELECT id, title, event_date FROM parties WHERE admin_token = ? ORDER BY rowid DESC')
-        .bind(token).all();
-      return new Response(JSON.stringify({ parties: parties || [] }), { headers: cors });
+      const { results: allParties } = await env.DB.prepare('SELECT id, title, event_date, creator_name FROM parties ORDER BY rowid DESC').all();
+      return new Response(JSON.stringify({ parties: allParties || [] }), { headers: cors });
     }
 
     if (route === '/deleteParty') {
-      const pwd = body.password || '';
-      const token = body.admin_token || '';
-      if (pwd !== MASTER_CREATE_PWD && !token) {
+      const adminName = getAdminName(body.password || '');
+      if (!adminName) {
         return new Response(JSON.stringify({ error: '无权删除' }), { status: 403, headers: cors });
       }
       await env.DB.prepare('DELETE FROM dishes WHERE party_id = ?').bind(body.id).run();
-      if (pwd === MASTER_CREATE_PWD) {
-        await env.DB.prepare('DELETE FROM parties WHERE id = ?').bind(body.id).run();
-      } else {
-        await env.DB.prepare('DELETE FROM parties WHERE id = ? AND admin_token = ?').bind(body.id, token).run();
-      }
+      await env.DB.prepare('DELETE FROM parties WHERE id = ?').bind(body.id).run();
       return new Response(JSON.stringify({ ok: true }), { headers: cors });
     }
 
     if (route === '/getData') {
       const pid = url.searchParams.get('party_id');
-      const token = url.searchParams.get('token') || '';
-      const pwd = url.searchParams.get('pwd') || '';
-      const party = await env.DB.prepare('SELECT id, title, event_date, admin_token FROM parties WHERE id = ?').bind(pid).first();
+      const adminName = getAdminName(url.searchParams.get('pwd') || '');
+      const party = await env.DB.prepare('SELECT id, title, event_date, creator_name FROM parties WHERE id = ?').bind(pid).first();
       if (!party) return new Response(JSON.stringify({ party: null, dishes: [], isAdmin: false }), { headers: cors });
-      const isAdmin = (pwd === MASTER_CREATE_PWD) || !!(token && party.admin_token && token === party.admin_token);
       const { results: dishes } = await env.DB.prepare('SELECT * FROM dishes WHERE party_id = ?').bind(pid).all();
       return new Response(JSON.stringify({
-        party: { id: party.id, title: party.title, event_date: party.event_date },
+        party: { id: party.id, title: party.title, event_date: party.event_date, creator_name: party.creator_name || '徐' },
         dishes: dishes || [],
-        isAdmin: isAdmin
+        isAdmin: !!adminName
       }), { headers: cors });
     }
 

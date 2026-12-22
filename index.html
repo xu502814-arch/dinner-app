@@ -34,28 +34,28 @@
 <body>
   <div id="toast" class="toast"></div>
   <div class="container">
-    <!-- 视图0：管理员创建验证门禁 -->
+    <!-- 视图0：双管理员验证门禁 -->
     <div id="view-lock" style="padding-top: 40px;">
       <div class="card" style="text-align:center;">
         <div style="font-size:36px; margin-bottom:10px;">🔒</div>
         <h1 style="color:#1f2937; font-size:20px; margin-bottom:8px;">聚餐点菜助手</h1>
-        <p style="color:#6b7280; font-size:13px; margin-bottom:20px; line-height:1.5;">本页面仅限组织者创建和管理聚餐。<br/>普通参与者请直接扫描组织者分享的聚餐二维码进入。</p>
-        <input id="inp-master-pwd" type="password" placeholder="请输入组织者密码（管理员1或管理员2）" style="text-align:center;" />
+        <p style="color:#6b7280; font-size:13px; margin-bottom:20px; line-height:1.5;">本页面仅限组织者（徐 / 大花）创建和管理聚餐。<br/>普通参与者请直接扫描分享的聚餐二维码进入。</p>
+        <input id="inp-master-pwd" type="password" placeholder="请输入管理员密码（徐 / 大花）" style="text-align:center;" />
         <button type="button" id="btn-unlock" class="btn">验证并进入管理后台</button>
       </div>
     </div>
 
-    <!-- 视图1：创建聚餐 & 两位管理员共享的聚餐列表 -->
+    <!-- 视图1：创建聚餐 & 双管理员互通聚餐列表 -->
     <div id="view-create" class="hidden" style="padding-top: 24px;">
       <div class="card">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-          <h1 style="color:#ea580c; font-size:22px;">🍽️ 聚餐点菜助手</h1>
-          <button type="button" id="btn-logout-owner" style="background:none; border:none; color:#9ca3af; font-size:12px; cursor:pointer;">切换账号/锁定</button>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <h1 style="color:#ea580c; font-size:21px;">🍽️ 聚餐点菜助手</h1>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="admin-badge" style="font-size:12px; background:#ffedd5; color:#ea580c; padding:3px 8px; border-radius:8px; font-weight:bold;"></span>
+            <button type="button" id="btn-logout-owner" style="background:none; border:none; color:#9ca3af; font-size:12px; cursor:pointer;">切换/退出</button>
+          </div>
         </div>
-        <div style="display:flex; justify-content:space-between; align-items:center; background:#fff7ed; padding:8px 12px; border-radius:10px; margin-bottom:16px; font-size:12px; color:#9a3412;">
-          <span>当前身份：<b id="lbl-current-admin">管理员</b>（点菜名：<b id="lbl-admin-nickname">未设置</b>）</span>
-          <button type="button" id="btn-edit-nickname" style="background:none; border:none; color:#ea580c; font-weight:bold; cursor:pointer; text-decoration:underline;">改名字</button>
-        </div>
+        <p style="color:#6b7280; font-size:13px; margin-bottom:16px;">创建聚餐并生成二维码发群里，徐与大花可互相查看并点选对方聚餐菜品。</p>
         <label style="font-size:14px; font-weight:bold;">聚餐主题</label>
         <input id="inp-title" type="text" placeholder="例如：周五晚火锅聚餐" />
         <label style="font-size:14px; font-weight:bold;">聚餐日期</label>
@@ -63,10 +63,10 @@
         <button type="button" id="btn-create" class="btn">创建聚餐并生成菜单</button>
       </div>
 
-      <!-- 云端读取的所有管理员聚餐列表 -->
+      <!-- 双管理员互通的聚餐列表 -->
       <div id="my-parties-card" class="card hidden">
-        <h2 style="font-size:16px; color:#1f2937; margin-bottom:4px;">📋 全部聚餐列表（双管理员互通）</h2>
-        <p style="font-size:12px; color:#6b7280; margin-bottom:12px;">可管理所有聚餐，也可切换“参与者视角”互点菜品</p>
+        <h2 style="font-size:16px; color:#1f2937; margin-bottom:4px;">📋 全部聚餐列表（徐 & 大花互通）</h2>
+        <p style="font-size:12px; color:#6b7280; margin-bottom:12px;">点击任意聚餐可进入点菜或协助管理菜单</p>
         <div id="my-parties-list"></div>
       </div>
     </div>
@@ -94,9 +94,9 @@
           </div>
           <button type="button" id="btn-qr" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:6px 12px; border-radius:10px; font-size:13px; cursor:pointer; flex-shrink:0;">分享/二维码</button>
         </div>
-        <!-- 管理员可见的角色切换栏 -->
+        <!-- 仅验证为管理员时显示视角切换 -->
         <div id="admin-tabs" class="tabs hidden">
-          <div id="tab-part" class="tab active">参与者点菜视角</div>
+          <div id="tab-part" class="tab active">参与者点菜</div>
           <div id="tab-org" class="tab">组织者管理菜单</div>
         </div>
       </div>
@@ -134,20 +134,10 @@
     var API_URL = '/api';
     var params = new URLSearchParams(window.location.search);
     var partyId = params.get('party');
-    var userName = localStorage.getItem('dinner_user_name') || '';
     var savedMasterPwd = localStorage.getItem('dinner_master_pwd') || '';
-    var savedAdminLabel = localStorage.getItem('dinner_admin_label') || '';
+    var savedAdminName = localStorage.getItem('dinner_admin_name') || '';
+    var userName = localStorage.getItem('dinner_user_name') || savedAdminName || '';
 
-    function getOwnerToken() {
-      var t = localStorage.getItem('dinner_owner_token');
-      if (!t || t.length < 4) {
-        t = 'adm_' + Math.random().toString(36).slice(2, 8);
-        localStorage.setItem('dinner_owner_token', t);
-      }
-      return t;
-    }
-
-    var ownerToken = getOwnerToken();
     var isAdmin = !!savedMasterPwd;
     var role = isAdmin ? 'organizer' : 'participant';
 
@@ -177,33 +167,22 @@
       return window.location.origin + window.location.pathname + '?party=' + partyId;
     }
 
-    function ensureAdminNickname(defaultLabel) {
-      if (!userName) {
-        var inputName = prompt('请设置你在点菜时显示的名字（方便大家认出谁抢了菜）：', defaultLabel || '');
-        if (inputName && inputName.trim()) {
-          userName = inputName.trim();
-        } else {
-          userName = defaultLabel || '管理员';
-        }
-        localStorage.setItem('dinner_user_name', userName);
-      }
-    }
-
     document.getElementById('btn-unlock').onclick = function() {
       var pwd = document.getElementById('inp-master-pwd').value.trim();
-      if (!pwd) return showToast('请输入组织者密码');
+      if (!pwd) return showToast('请输入管理员密码');
       showToast('正在验证...');
       callApi('/verifyOwner', { password: pwd }).then(function(res) {
         if (res && res.ok) {
           savedMasterPwd = pwd;
-          savedAdminLabel = res.adminName || '管理员';
+          savedAdminName = res.adminName || '徐';
           localStorage.setItem('dinner_master_pwd', pwd);
-          localStorage.setItem('dinner_admin_label', savedAdminLabel);
-          ensureAdminNickname(savedAdminLabel);
+          localStorage.setItem('dinner_admin_name', savedAdminName);
+          userName = savedAdminName;
+          localStorage.setItem('dinner_user_name', userName);
           isAdmin = true;
           role = 'organizer';
           document.getElementById('inp-master-pwd').value = '';
-          showToast('欢迎回来，' + userName);
+          showToast('欢迎回来，' + savedAdminName);
           updateView();
         }
       }).catch(function(err) {
@@ -211,21 +190,11 @@
       });
     };
 
-    document.getElementById('btn-edit-nickname').onclick = function() {
-      var nextName = prompt('修改你在抢菜时显示的名字：', userName || savedAdminLabel);
-      if (nextName && nextName.trim()) {
-        userName = nextName.trim();
-        localStorage.setItem('dinner_user_name', userName);
-        updateView();
-        showToast('名字已更新为：' + userName);
-      }
-    };
-
     document.getElementById('btn-logout-owner').onclick = function() {
       savedMasterPwd = '';
-      savedAdminLabel = '';
+      savedAdminName = '';
       localStorage.removeItem('dinner_master_pwd');
-      localStorage.removeItem('dinner_admin_label');
+      localStorage.removeItem('dinner_admin_name');
       isAdmin = false;
       role = 'participant';
       updateView();
@@ -243,7 +212,7 @@
         }
         card.classList.remove('hidden');
         box.innerHTML = list.map(function(p) {
-          var creatorTag = p.created_by ? ('<span class="badge">' + p.created_by + ' 创建</span>') : '';
+          var creatorTag = p.creator_name ? '<span class="badge">' + p.creator_name + ' 创建</span>' : '';
           return '<div class="party-row" onclick="enterParty(\'' + p.id + '\')">' +
             '<div><div style="font-weight:bold; color:#1f2937;">' + p.title + creatorTag + '</div>' +
             '<div style="font-size:12px; color:#6b7280; margin-top:3px;">📅 ' + p.event_date + '</div></div>' +
@@ -266,8 +235,7 @@
     function enterParty(id) {
       partyId = id;
       isAdmin = !!savedMasterPwd;
-      if (isAdmin) ensureAdminNickname(savedAdminLabel);
-      role = isAdmin ? 'organizer' : 'participant';
+      role = 'participant';
       try { window.history.pushState({}, '', '?party=' + partyId); } catch(e) {}
       updateView();
       loadData();
@@ -291,8 +259,7 @@
           document.getElementById('view-lock').classList.remove('hidden');
         } else {
           document.getElementById('view-create').classList.remove('hidden');
-          document.getElementById('lbl-current-admin').innerText = savedAdminLabel || '管理员';
-          document.getElementById('lbl-admin-nickname').innerText = userName || savedAdminLabel || '管理员';
+          document.getElementById('admin-badge').innerText = '当前：' + (savedAdminName || '徐');
           loadMyPartiesFromCloud();
         }
       } else if (!isAdmin && !userName) {
@@ -310,7 +277,7 @@
         }
 
         document.getElementById('tab-part').className = 'tab' + (role === 'participant' ? ' active' : '');
-        document.getElementById('tab-part').innerText = '参与者点菜 (' + (userName || savedAdminLabel || '点菜') + ')';
+        document.getElementById('tab-part').innerText = '点菜抢菜 (' + (userName || savedAdminName || '我') + ')';
         document.getElementById('tab-org').className = 'tab' + (role === 'organizer' ? ' active' : '');
         document.getElementById('btn-add').innerText = role === 'organizer' ? '+ 添加' : '+ 推荐';
         document.getElementById('inp-dish').placeholder = role === 'organizer' ? '输入菜名直接加入菜单...' : '想吃别的？输入菜名推荐...';
@@ -321,14 +288,12 @@
       var title = document.getElementById('inp-title').value.trim();
       var date = document.getElementById('inp-date').value;
       if (!title) return showToast('请输入聚餐主题');
-      ensureAdminNickname(savedAdminLabel);
       showToast('正在创建...');
       callApi('/createParty', {
         title: title,
         event_date: date,
         password: savedMasterPwd,
-        admin_token: ownerToken,
-        creator_name: userName || savedAdminLabel
+        creator_name: savedAdminName
       }).then(function(res) {
         if (res && res.id) {
           partyId = res.id;
@@ -360,7 +325,10 @@
 
     document.getElementById('tab-part').onclick = function() {
       role = 'participant';
-      ensureAdminNickname(savedAdminLabel);
+      if (!userName) {
+        userName = savedAdminName || '徐';
+        localStorage.setItem('dinner_user_name', userName);
+      }
       updateView();
       loadData();
     };
@@ -382,7 +350,7 @@
         name: name,
         price: price,
         status: isOrg ? 'approved' : 'pending',
-        suggested_by: isOrg ? (userName || savedAdminLabel || '组织者') : userName
+        suggested_by: isOrg ? (savedAdminName || '管理员') : userName
       }).then(function() {
         document.getElementById('inp-dish').value = '';
         document.getElementById('inp-price').value = '';
@@ -411,15 +379,23 @@
     };
 
     function claimDish(id) {
-      if (!userName) ensureAdminNickname(savedAdminLabel);
-      callApi('/claimDish', { id: id, user_name: userName }).then(function(res) {
+      var activeName = userName || savedAdminName;
+      if (!activeName) {
+        activeName = prompt('请输入你的名字：');
+        if (!activeName || !activeName.trim()) return;
+        activeName = activeName.trim();
+        userName = activeName;
+        localStorage.setItem('dinner_user_name', userName);
+      }
+      callApi('/claimDish', { id: id, user_name: activeName }).then(function(res) {
         showToast(res.ok ? '🎉 抢菜成功！' : '😅 手慢一步，刚被别人抢走啦！');
         loadData();
       });
     }
 
     function releaseDish(id) {
-      callApi('/releaseDish', { id: id, user_name: userName }).then(function() {
+      var activeName = userName || savedAdminName;
+      callApi('/releaseDish', { id: id, user_name: activeName }).then(function() {
         showToast('已释放该菜品');
         loadData();
       });
@@ -445,8 +421,6 @@
 
         if (data.isAdmin && !isAdmin) {
           isAdmin = true;
-          savedAdminLabel = data.adminName || savedAdminLabel;
-          role = 'organizer';
           updateView();
         } else if (!data.isAdmin && isAdmin) {
           isAdmin = false;
@@ -462,10 +436,10 @@
         var approved = list.filter(function(d) { return d.status === 'approved'; });
         var pending = list.filter(function(d) { return d.status === 'pending'; });
         var claimed = approved.filter(function(d) { return d.claimed_by; }).length;
-        var creatorInfo = data.party.created_by ? (' · 发起人：' + data.party.created_by) : '';
+        var creatorTxt = data.party.creator_name ? (' · 发起：' + data.party.creator_name) : '';
 
-        document.getElementById('main-sub').innerText = '📅 ' + data.party.event_date + creatorInfo + ' · 已选 ' + claimed + '/' + approved.length + ' 道';
-        document.getElementById('tab-org').innerText = '组织者管理' + (pending.length ? ' (' + pending.length + '待审)' : '');
+        document.getElementById('main-sub').innerText = '📅 ' + data.party.event_date + creatorTxt + ' · 已选 ' + claimed + '/' + approved.length + ' 道';
+        document.getElementById('tab-org').innerText = '组织者管理菜单' + (pending.length ? ' (' + pending.length + '待审)' : '');
 
         var pBox = document.getElementById('pending-box');
         if (isAdmin && role === 'organizer' && pending.length > 0) {
@@ -481,11 +455,12 @@
         }
 
         var dList = document.getElementById('dish-list');
+        var activeName = userName || savedAdminName;
         if (approved.length === 0) {
           dList.innerHTML = '<p style="text-align:center;color:#9ca3af;font-size:13px;padding:30px 0;">还没有菜品，快在上方添加吧！</p>';
         } else {
           dList.innerHTML = approved.map(function(d) {
-            var isMine = d.claimed_by === userName;
+            var isMine = d.claimed_by === activeName;
             var btnHtml = '';
             if (!isAdmin || role === 'participant') {
               if (!d.claimed_by) btnHtml = '<button type="button" class="btn btn-sm" onclick="claimDish(\'' + d.id + '\')">抢这道菜</button>';
