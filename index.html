@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>聚餐点菜助手</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
     body { background: #fff7ed; color: #1f2937; }
     .container { max-width: 480px; margin: 0 auto; min-height: 100vh; background: #f9fafb; padding-bottom: 60px; }
     .card { background: #fff; border-radius: 16px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); margin: 16px; }
     .header { background: #f97316; color: #fff; padding: 20px; border-radius: 0 0 24px 24px; }
     .btn { background: #f97316; color: #fff; border: none; border-radius: 12px; padding: 12px 16px; font-size: 15px; font-weight: bold; cursor: pointer; width: 100%; }
-    .btn:active { opacity: 0.85; }
     .btn-sm { padding: 8px 12px; font-size: 13px; width: auto; }
     .btn-gray { background: #e5e7eb; color: #374151; }
     .btn-green { background: #dcfce7; color: #15803d; }
     .btn-red { background: #fee2e2; color: #b91c1c; }
+    .btn-outline { background: #fff7ed; color: #ea580c; border: 1px solid #fdba74; }
     input { width: 100%; border: 1px solid #d1d5db; border-radius: 12px; padding: 12px; font-size: 15px; margin-top: 6px; margin-bottom: 14px; outline: none; }
     input:focus { border-color: #f97316; }
     .tabs { display: flex; background: rgba(0,0,0,0.15); border-radius: 12px; padding: 4px; margin-top: 14px; }
@@ -39,7 +39,7 @@
         <input id="inp-title" type="text" placeholder="例如：周五晚火锅聚餐" />
         <label style="font-size:14px; font-weight:bold;">聚餐日期</label>
         <input id="inp-date" type="date" />
-        <button type="button" class="btn" onclick="createParty()">创建聚餐并生成菜单</button>
+        <button type="button" id="btn-create" class="btn">创建聚餐并生成菜单</button>
       </div>
     </div>
 
@@ -49,7 +49,7 @@
         <h2 id="name-party-title" style="font-size:20px; margin-bottom:6px;">朋友聚餐</h2>
         <p id="name-party-date" style="color:#6b7280; font-size:13px; margin-bottom:20px;">无需注册，输入名字直接点菜</p>
         <input id="inp-username" type="text" placeholder="输入你的名字或群昵称" style="text-align:center;" />
-        <button type="button" class="btn" onclick="confirmName()">进入菜单开始选菜</button>
+        <button type="button" id="btn-name" class="btn">进入菜单开始选菜</button>
       </div>
     </div>
 
@@ -63,7 +63,8 @@
           </div>
           <button type="button" onclick="toggleQR()" style="background:rgba(255,255,255,0.2); border:none; color:#fff; padding:6px 12px; border-radius:10px; font-size:13px; cursor:pointer;">分享/二维码</button>
         </div>
-        <div class="tabs">
+        <!-- 仅组织者可见的角色切换栏 -->
+        <div id="admin-tabs" class="tabs hidden">
           <div id="tab-part" class="tab active" onclick="switchRole('participant')">参与者视角</div>
           <div id="tab-org" class="tab" onclick="switchRole('organizer')">组织者管理</div>
         </div>
@@ -72,7 +73,10 @@
       <div id="qr-box" class="card hidden" style="text-align:center;">
         <p style="font-weight:bold; margin-bottom:12px;">微信扫码或复制链接发给朋友</p>
         <img id="qr-img" src="" style="width:160px; height:160px; margin:0 auto 12px; display:block;" />
-        <button type="button" class="btn btn-sm" onclick="copyLink()">复制邀请链接</button>
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" onclick="copyLink(false)">复制朋友邀请链接</button>
+          <button type="button" id="btn-copy-admin" class="btn btn-sm btn-outline hidden" onclick="copyLink(true)">复制管理链接(仅自己用)</button>
+        </div>
       </div>
 
       <div id="pending-box" class="card hidden" style="background:#fffbeb; border:1px solid #fde68a;">
@@ -92,11 +96,22 @@
   </div>
 
   <script>
-  var API_URL = '/api';
+    var API_URL = '/api';
     var params = new URLSearchParams(window.location.search);
     var partyId = params.get('party');
-    var role = partyId ? 'participant' : 'organizer';
     var userName = localStorage.getItem('dinner_user_name') || '';
+
+    // 管理员身份校验与保存
+    var isAdmin = false;
+    if (partyId) {
+      if (params.get('admin') === '1') {
+        localStorage.setItem('dinner_admin_' + partyId, 'true');
+        try { window.history.replaceState({}, '', '?party=' + partyId); } catch(e) {}
+      }
+      isAdmin = localStorage.getItem('dinner_admin_' + partyId) === 'true';
+    }
+
+    var role = (partyId && isAdmin) ? 'organizer' : 'participant';
 
     document.getElementById('inp-date').value = new Date().toISOString().split('T')[0];
 
@@ -112,19 +127,15 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
-      } : undefined)
-      .then(function(r) {
-        if (!r.ok) {
-          return r.text().then(function(txt) {
-            throw new Error('HTTP ' + r.status + ': ' + txt.slice(0, 120));
-          });
-        }
+      } : undefined).then(function(r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
-      })
-      .catch(function(err) {
-        alert('操作失败，详细原因：\n' + err.message);
-        return null;
       });
+    }
+
+    function getCleanShareUrl(withAdmin) {
+      var base = window.location.origin + window.location.pathname + '?party=' + partyId;
+      return withAdmin ? (base + '&admin=1') : base;
     }
 
     function updateView() {
@@ -138,6 +149,17 @@
         document.getElementById('view-name').classList.remove('hidden');
       } else {
         document.getElementById('view-main').classList.remove('hidden');
+
+        // 非管理员彻底隐藏切换标签与管理链接按钮
+        if (isAdmin) {
+          document.getElementById('admin-tabs').classList.remove('hidden');
+          document.getElementById('btn-copy-admin').classList.remove('hidden');
+        } else {
+          role = 'participant';
+          document.getElementById('admin-tabs').classList.add('hidden');
+          document.getElementById('btn-copy-admin').classList.add('hidden');
+        }
+
         document.getElementById('tab-part').className = 'tab' + (role === 'participant' ? ' active' : '');
         document.getElementById('tab-part').innerText = '参与者视角 (' + (userName || '点菜') + ')';
         document.getElementById('tab-org').className = 'tab' + (role === 'organizer' ? ' active' : '');
@@ -146,7 +168,7 @@
       }
     }
 
-    function createParty() {
+    document.getElementById('btn-create').onclick = function() {
       var title = document.getElementById('inp-title').value.trim();
       var date = document.getElementById('inp-date').value;
       if (!title) return showToast('请输入聚餐主题');
@@ -154,156 +176,28 @@
       callApi('/createParty', { title: title, event_date: date }).then(function(res) {
         if (res && res.id) {
           partyId = res.id;
+          isAdmin = true;
+          localStorage.setItem('dinner_admin_' + partyId, 'true');
           role = 'organizer';
           try { window.history.pushState({}, '', '?party=' + partyId); } catch(e) {}
           updateView();
           loadData();
-          setInterval(loadData, 3000);
-          showToast('🎉 创建成功！');
+        } else {
+          alert('创建失败：' + JSON.stringify(res));
         }
+      }).catch(function(err) {
+        alert('操作失败：' + err.message);
       });
-    }
+    };
 
-    function confirmName() {
+    document.getElementById('btn-name').onclick = function() {
       var val = document.getElementById('inp-username').value.trim();
       if (!val) return showToast('请输入你的名字');
       userName = val;
       localStorage.setItem('dinner_user_name', userName);
       updateView();
       loadData();
-    }
+    };
 
     function switchRole(r) {
-      role = r;
-      updateView();
-      loadData();
-    }
-
-    function addDish() {
-      var name = document.getElementById('inp-dish').value.trim();
-      var price = parseFloat(document.getElementById('inp-price').value) || 0;
-      if (!name) return showToast('请输入菜名');
-      var isOrg = role === 'organizer';
-      callApi('/addDish', {
-        party_id: partyId,
-        name: name,
-        price: price,
-        status: isOrg ? 'approved' : 'pending',
-        suggested_by: isOrg ? '组织者' : userName
-      }).then(function(res) {
-        if (!res) return;
-        document.getElementById('inp-dish').value = '';
-        document.getElementById('inp-price').value = '';
-        showToast(isOrg ? '已加入菜单' : '已推荐给组织者审核');
-        loadData();
-      });
-    }
-
-    function claimDish(id) {
-      callApi('/claimDish', { id: id, user_name: userName }).then(function(res) {
-        if (!res) return;
-        showToast(res.ok ? '🎉 抢菜成功！' : '😅 手慢一步，刚被别人抢走啦！');
-        loadData();
-      });
-    }
-
-    function releaseDish(id) {
-      callApi('/releaseDish', { id: id, user_name: userName }).then(function(res) {
-        if (!res) return;
-        showToast('已释放该菜品');
-        loadData();
-      });
-    }
-
-    function approveDish(id, pass) {
-      callApi('/approveDish', { id: id, pass: pass }).then(function(res) {
-        if (!res) return;
-        showToast(pass ? '已通过' : '已拒绝');
-        loadData();
-      });
-    }
-
-    function deleteDish(id) {
-      callApi('/deleteDish', { id: id }).then(function(res) {
-        if (res) loadData();
-      });
-    }
-
-    function toggleQR() {
-      var box = document.getElementById('qr-box');
-      box.classList.toggle('hidden');
-      if (!box.classList.contains('hidden')) {
-        document.getElementById('qr-img').src = 'https://' + 'api.qrserver.com/v1/create-qr-code/?size=160x160&data=' + encodeURIComponent(window.location.href);
-      }
-    }
-
-    function copyLink() {
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText(window.location.href).then(function() {
-          showToast('邀请链接已复制');
-        });
-      } else {
-        prompt('请长按复制下方邀请链接：', window.location.href);
-      }
-    }
-
-    function loadData() {
-      if (!partyId) return;
-      fetch(API_URL + '/getData?party_id=' + partyId)
-        .then(function(r) { return r.json(); })
-        .then(function(data) {
-          if (!data || !data.party) return;
-          document.getElementById('main-title').innerText = data.party.title;
-          document.getElementById('name-party-title').innerText = data.party.title;
-          document.getElementById('name-party-date').innerText = '📅 ' + data.party.event_date + ' · 无需注册，输入名字直接点菜';
-
-          var list = data.dishes || [];
-          var approved = list.filter(function(d) { return d.status === 'approved'; });
-          var pending = list.filter(function(d) { return d.status === 'pending'; });
-          var claimed = approved.filter(function(d) { return d.claimed_by; }).length;
-
-          document.getElementById('main-sub').innerText = '📅 ' + data.party.event_date + ' · 已选 ' + claimed + '/' + approved.length + ' 道';
-          document.getElementById('tab-org').innerText = '组织者管理' + (pending.length ? ' (' + pending.length + '待审)' : '');
-
-          var pBox = document.getElementById('pending-box');
-          if (role === 'organizer' && pending.length > 0) {
-            pBox.classList.remove('hidden');
-            document.getElementById('pending-list').innerHTML = pending.map(function(d) {
-              return '<div style="background:#fff;padding:10px;border-radius:10px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;">' +
-                '<div><b>' + d.name + '</b> ¥' + d.price + '<br><small style="color:#6b7280">推荐人：' + d.suggested_by + '</small></div>' +
-                '<div style="display:flex;gap:6px;"><button type="button" class="btn btn-sm btn-green" onclick="approveDish(\'' + d.id + '\',true)">通过</button>' +
-                '<button type="button" class="btn btn-sm btn-red" onclick="approveDish(\'' + d.id + '\',false)">拒绝</button></div></div>';
-            }).join('');
-          } else {
-            pBox.classList.add('hidden');
-          }
-
-          var dList = document.getElementById('dish-list');
-          if (approved.length === 0) {
-            dList.innerHTML = '<p style="text-align:center;color:#9ca3af;font-size:13px;padding:30px 0;">还没有菜品，快在上方添加吧！</p>';
-          } else {
-            dList.innerHTML = approved.map(function(d) {
-              var isMine = d.claimed_by === userName;
-              var btnHtml = '';
-              if (role === 'participant') {
-                if (!d.claimed_by) btnHtml = '<button type="button" class="btn btn-sm" onclick="claimDish(\'' + d.id + '\')">抢这道菜</button>';
-                else if (isMine) btnHtml = '<button type="button" class="btn btn-sm btn-gray" onclick="releaseDish(\'' + d.id + '\')">已认领 (取消)</button>';
-                else btnHtml = '<span style="background:#f3f4f6;color:#6b7280;padding:6px 10px;border-radius:10px;font-size:12px;">🔒 ' + d.claimed_by + ' 已选</span>';
-              } else {
-                btnHtml = '<div style="display:flex;align-items:center;gap:8px;"><span style="font-size:12px;color:#6b7280;">' + (d.claimed_by ? '认领：' + d.claimed_by : '未认领') + '</span><button type="button" class="btn btn-sm btn-red" onclick="deleteDish(\'' + d.id + '\')">删除</button></div>';
-              }
-              return '<div class="dish-item' + (isMine ? ' mine' : '') + '"><div><b>' + d.name + '</b><div style="font-size:12px;color:#9ca3af;margin-top:2px;">参考价：¥' + d.price + '</div></div>' + btnHtml + '</div>';
-            }).join('');
-          }
-        })
-        .catch(function() {});
-    }
-
-    updateView();
-    if (partyId) {
-      loadData();
-      setInterval(loadData, 3000);
-    }
-  </script>
-</body>
-</html>
+      if (!isAdmin && r === 'organizer') return;
