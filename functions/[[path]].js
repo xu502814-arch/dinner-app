@@ -13,7 +13,6 @@ export async function onRequest(context) {
     return context.next();
   }
 
-  // 双管理员密码配置
   const ADMINS = {
     '8888': '徐',
     '6666': '大花'
@@ -76,7 +75,7 @@ export async function onRequest(context) {
       if (!party) return new Response(JSON.stringify({ party: null, dishes: [], isAdmin: false }), { headers: cors });
       const { results: dishes } = await env.DB.prepare('SELECT * FROM dishes WHERE party_id = ?').bind(pid).all();
       return new Response(JSON.stringify({
-        party: { id: party.id, title: party.title, event_date: party.event_date, creator_name: party.creator_name || '徐' },
+        party: { id: party.id, title: party.title, event_date: party.event_date, creator_name: party.creator_name || '管理员' },
         dishes: dishes || [],
         isAdmin: !!adminName
       }), { headers: cors });
@@ -103,8 +102,10 @@ export async function onRequest(context) {
 
     if (route === '/approveDish') {
       if (body.pass) {
-        await env.DB.prepare('UPDATE dishes SET status = "approved", claimed_by = COALESCE(NULLIF(suggested_by, ""), claimed_by) WHERE id = ?')
-          .bind(body.id).run();
+        const dish = await env.DB.prepare('SELECT suggested_by FROM dishes WHERE id = ?').bind(body.id).first();
+        const claimer = (dish && dish.suggested_by && dish.suggested_by !== '组织者') ? dish.suggested_by : null;
+        await env.DB.prepare('UPDATE dishes SET status = "approved", claimed_by = COALESCE(claimed_by, ?) WHERE id = ?')
+          .bind(claimer, body.id).run();
       } else {
         await env.DB.prepare('DELETE FROM dishes WHERE id = ?').bind(body.id).run();
       }
