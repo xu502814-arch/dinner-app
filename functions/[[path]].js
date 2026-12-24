@@ -33,7 +33,7 @@ export async function onRequest(context) {
     const tasks = targetAdmins.map(name => {
       const token = PUSH_TOKENS[name];
       if (!token) return Promise.resolve();
-      return fetch('httpss://pushplus.plus', {
+     return fetch('https://www.pushplus.plus/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
