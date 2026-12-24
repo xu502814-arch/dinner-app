@@ -13,7 +13,7 @@ export async function onRequest(context) {
     return context.next();
   }
 
-  // 双管理员密码与默认名称配置
+  // 双管理员密码配置
   const ADMINS = {
     '8888': '徐',
     '6666': '大花'
@@ -33,7 +33,7 @@ export async function onRequest(context) {
     if (route === '/verifyOwner') {
       const adminName = getAdminName(body.password || '');
       if (!adminName) {
-        return new Response(JSON.stringify({ ok: false, error: '密码错误，仅限管理员登录' }), { status: 403, headers: cors });
+        return new Response(JSON.stringify({ ok: false, error: '密码错误，仅限徐或大花登录' }), { status: 403, headers: cors });
       }
       return new Response(JSON.stringify({ ok: true, adminName }), { headers: cors });
     }
@@ -103,7 +103,8 @@ export async function onRequest(context) {
 
     if (route === '/approveDish') {
       if (body.pass) {
-        await env.DB.prepare('UPDATE dishes SET status = "approved" WHERE id = ?').bind(body.id).run();
+        await env.DB.prepare('UPDATE dishes SET status = "approved", claimed_by = COALESCE(NULLIF(suggested_by, ""), claimed_by) WHERE id = ?')
+          .bind(body.id).run();
       } else {
         await env.DB.prepare('DELETE FROM dishes WHERE id = ?').bind(body.id).run();
       }
