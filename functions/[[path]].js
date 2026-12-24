@@ -18,8 +18,37 @@ export async function onRequest(context) {
     '6666': '大花'
   };
 
+  const PUSH_TOKENS = {
+    '徐': '9d95ee872f6a49aea1af3e68e90c64d8',
+    '大花': 'e750b9f88cf4429599784445eb6439f1'
+  };
+
   function getAdminName(pwd) {
     return Object.prototype.hasOwnProperty.call(ADMINS, pwd) ? ADMINS[pwd] : null;
+  }
+
+  async function sendWechatNotify(targetAdmins, title, content, partyId) {
+    const pageUrl = `${url.origin}/?party=${partyId}`;
+    const fullHtml = `${content}<br><br><a href="${pageUrl}">👉 点击直接进入聚餐菜单查看</a>`;
+    const tasks = targetAdmins.map(name => {
+      const token = PUSH_TOKENS[name];
+      if (!token) return Promise.resolve();
+      return fetch('http://pushplus.plus', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token: token,
+          title: title,
+          content: fullHtml,
+          template: 'html'
+        })
+      }).catch(() => {});
+    });
+    if (context.waitUntil) {
+      context.waitUntil(Promise.all(tasks));
+    } else {
+      await Promise.all(tasks);
+    }
   }
 
   const route = url.pathname.replace('/api', '');
@@ -85,12 +114,49 @@ export async function onRequest(context) {
       const id = crypto.randomUUID().slice(0, 8);
       await env.DB.prepare('INSERT INTO dishes (id, party_id, name, price, status, suggested_by) VALUES (?, ?, ?, ?, ?, ?)')
         .bind(id, body.party_id, body.name, body.price || 0, body.status, body.suggested_by).run();
+
+      const party = await env.DB.prepare('SELECT title FROM parties WHERE id = ?').bind(body.party_id).first();
+      const pTitle = party ? party.title : '聚餐';
+
+      if (body.status === 'pending') {
+        await sendWechatNotify(
+          ['徐', '大花'],
+          `【加菜申请】${body.suggested_by} 申请加菜`,
+          `聚餐：<b>${pTitle}</b><br>申请人：${body.suggested_by}<br>申请菜品：<b>${body.name}</b>（¥${body.price || 0}）<br>请进入菜单审核（通过后将自动归其认领）。`,
+          body.party_id
+        );
+      } else if (body.suggested_by === '徐' || body.suggested_by === '大花') {
+        const otherAdmin = body.suggested_by === '徐' ? ['大花'] : ['徐'];
+        await sendWechatNotify(
+          otherAdmin,
+          `【菜单更新】${body.suggested_by} 新增了菜品`,
+          `聚餐：<b>${pTitle}</b><br>${body.suggested_by} 在菜单中添加了：<b>${body.name}</b>（¥${body.price || 0}）。`,
+          body.party_id
+        );
+      }
+
       return new Response(JSON.stringify({ ok: true }), { headers: cors });
     }
 
     if (route === '/claimDish') {
       const res = await env.DB.prepare('UPDATE dishes SET claimed_by = ? WHERE id = ? AND claimed_by IS NULL AND status = "approved"')
         .bind(body.user_name, body.id).run();
+
+      if (res.meta.changes > 0 && (body.user_name === '徐' || body.user_name === '大花')) {
+        const dish = await env.DB.prepare('SELECT party_id, name, price FROM dishes WHERE id = ?').bind(body.id).first();
+        if (dish) {
+          const party = await env.DB.prepare('SELECT title FROM parties WHERE id = ?').bind(dish.party_id).first();
+          const pTitle = party ? party.title : '聚餐';
+          const otherAdmin = body.user_name === '徐' ? ['大花'] : ['徐'];
+          await sendWechatNotify(
+            otherAdmin,
+            `【抢菜提醒】${body.user_name} 选了新菜`,
+            `聚餐：<b>${pTitle}</b><br>${body.user_name} 刚刚认领了：<b>${dish.name}</b>（¥${dish.price || 0}）。`,
+            dish.party_id
+          );
+        }
+      }
+
       return new Response(JSON.stringify({ ok: res.meta.changes > 0 }), { headers: cors });
     }
 
