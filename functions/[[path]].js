@@ -37,30 +37,30 @@ export async function onRequest(context) {
     const pending = list.filter(d => d.status === 'pending');
     const claimedCount = approved.filter(d => d.claimed_by).length;
 
-    let lines = [`<br><div style="background:#f9fafb;padding:10px;border-radius:8px;border:1px solid #e5e7eb;font-size:13px;">`];
-    lines.push(`<b>📋 最新菜单汇总（已选 ${claimedCount}/${approved.length} 道）：</b><br>`);
+    let lines = ['<br><div style="background:#f9fafb;padding:10px;border-radius:8px;border:1px solid #e5e7eb;font-size:13px;">'];
+    lines.push('<b>📋 最新菜单汇总（已选 ' + claimedCount + '/' + approved.length + ' 道）：</b><br>');
     approved.forEach(d => {
-      const statusText = d.claimed_by ? `✅ <b>${d.claimed_by}</b> 已选` : `⭕ 未认领`;
-      lines.push(`· ${d.name}（¥${d.price || 0}）— ${statusText}<br>`);
+      const statusText = d.claimed_by ? ('✅ <b>' + d.claimed_by + '</b> 已选') : '⭕ 未认领';
+      lines.push('· ' + d.name + '（¥' + (d.price || 0) + '）— ' + statusText + '<br>');
     });
     if (pending.length > 0) {
-      lines.push(`<br><b style="color:#b45309;">⏳ 待审核加菜（${pending.length} 道）：</b><br>`);
+      lines.push('<br><b style="color:#b45309;">⏳ 待审核加菜（' + pending.length + ' 道）：</b><br>');
       pending.forEach(d => {
-        lines.push(`· ${d.name}（¥${d.price || 0}）— ${d.suggested_by} 申请<br>`);
+        lines.push('· ' + d.name + '（¥' + (d.price || 0) + '）— ' + d.suggested_by + ' 申请<br>');
       });
     }
-    lines.push(`</div>`);
+    lines.push('</div>');
     return lines.join('');
   }
 
   async function sendWechatNotify(targetAdmins, title, content, partyId) {
-    const loginUrl = `${url.origin}/`;
+    const loginUrl = url.origin + '/';
     const menuHtml = partyId ? await buildMenuSummaryHtml(partyId) : '';
-    const fullHtml = `${content}${menuHtml}<br><a href="${loginUrl}">👉 点击前往管理后台 / 登录界面</a>`;
+    const fullHtml = content + menuHtml + '<br><a href="' + loginUrl + '">👉 点击前往管理后台 / 登录界面</a>';
     const tasks = targetAdmins.map(name => {
       const token = PUSH_TOKENS[name];
       if (!token) return Promise.resolve();
-      return fetch('https://pushplus.plus', {
+      return fetch('https://www.pushplus.plus/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -148,16 +148,16 @@ export async function onRequest(context) {
       if (body.status === 'pending') {
         await sendWechatNotify(
           ['徐', '大花'],
-          `【加菜申请】${body.suggested_by} 申请加菜`,
-          `聚餐：<b>${pTitle}</b><br>申请人：${body.suggested_by}<br>申请菜品：<b>${body.name}</b>（¥${body.price || 0}）<br>说明：通过审核后将自动归其认领。`,
+          '【加菜申请】' + body.suggested_by + ' 申请加菜',
+          '聚餐：<b>' + pTitle + '</b><br>申请人：' + body.suggested_by + '<br>申请菜品：<b>' + body.name + '</b>（¥' + (body.price || 0) + '）<br>说明：通过审核后将自动归其认领。',
           body.party_id
         );
       } else if (body.suggested_by === '徐' || body.suggested_by === '大花') {
         const otherAdmin = body.suggested_by === '徐' ? ['大花'] : ['徐'];
         await sendWechatNotify(
           otherAdmin,
-          `【菜单更新】${body.suggested_by} 新增了菜品`,
-          `聚餐：<b>${pTitle}</b><br>${body.suggested_by} 在菜单中添加了：<b>${body.name}</b>（¥${body.price || 0}）。`,
+          '【菜单更新】' + body.suggested_by + ' 新增了菜品',
+          '聚餐：<b>' + pTitle + '</b><br>' + body.suggested_by + ' 在菜单中添加了：<b>' + body.name + '</b>（¥' + (body.price || 0) + '）。',
           body.party_id
         );
       }
@@ -177,8 +177,8 @@ export async function onRequest(context) {
           const otherAdmin = body.user_name === '徐' ? ['大花'] : ['徐'];
           await sendWechatNotify(
             otherAdmin,
-            `【抢菜提醒】${body.user_name} 选了新菜`,
-            `聚餐：<b>${pTitle}</b><br>${body.user_name} 刚刚认领了：<b>${dish.name}</b>（¥${dish.price || 0}）。`,
+            '【抢菜提醒】' + body.user_name + ' 选了新菜',
+            '聚餐：<b>' + pTitle + '</b><br>' + body.user_name + ' 刚刚认领了：<b>' + dish.name + '</b>（¥' + (dish.price || 0) + '）。',
             dish.party_id
           );
         }
